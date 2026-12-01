@@ -11,6 +11,7 @@ PTT_KEY = os.environ.get("DICTATE_KEY", "ctrl_r")  # hold to talk (pynput Key na
 TASHKEEL_KEY = "<ctrl>+<alt>+d"                       # toggle diacritics on/off
 LANG = os.environ.get("DICTATE_LANG") or None         # None = auto (Arabic or English); "ar" to force Arabic
 RATE = 16000
+SILENCE = float(os.environ.get("DICTATE_SILENCE", "0.05"))  # mic peak below this = no speech (room noise + beep here ~0.02)
 
 logging.basicConfig(filename=HERE / "dictate.log", level=logging.INFO, encoding="utf-8", format="%(asctime)s %(message)s")
 log = logging.info
@@ -176,7 +177,9 @@ class App:
     def run(self, audio, lang):
         segs, info = self.model.transcribe(audio, language=lang, initial_prompt=self.prompt, beam_size=5,
                                            vad_filter=True, condition_on_previous_text=False)
-        return " ".join(s.text.strip() for s in segs).strip(), info.language
+        # drop segments Whisper itself thinks are not speech (it invents words from silence otherwise)
+        keep = [s.text.strip() for s in segs if not (s.no_speech_prob > 0.5 and s.avg_logprob < -0.7)]
+        return " ".join(keep).strip(), info.language
 
     def on_down(self):
         if not self.rec:
@@ -197,6 +200,12 @@ class App:
     def transcribe(self, audio):
         self.ui(self.set_status, "Writing ...", "busy")
         try:
+            audio = audio[int(RATE * 0.15):]  # skip the start beep the mic hears
+            peak = float(np.abs(audio).max())
+            log(f"clip {len(audio) / RATE:.1f}s peak {peak:.3f}")
+            if peak < SILENCE:  # nobody spoke: don't boost room noise into fake words
+                self.ui(self.set_status, "Didn't hear you, speak closer to the mic", "ready")
+                return
             audio = normalize(audio)
             text, lang = self.run(audio, LANG)
             if lang not in ("ar", "en"):  # auto-detect misfired, force Arabic
