@@ -7,7 +7,7 @@ HERE = Path(__file__).parent
 MODEL = os.environ.get("DICTATE_MODEL", "large-v3")   # or "large-v3-turbo" (faster, a bit weaker on Arabic)
 PTT_KEY = os.environ.get("DICTATE_KEY", "right ctrl")  # hold to talk
 TASHKEEL_KEY = "ctrl+alt+d"                           # toggle diacritics on/off
-LANG = "ar"
+LANG = os.environ.get("DICTATE_LANG") or None      # None = auto (Arabic or English); "ar" to force Arabic
 RATE = 16000
 
 # CUDA DLLs that pip installed (nvidia-cublas / nvidia-cudnn) must be on PATH before ctranslate2 loads
@@ -64,10 +64,17 @@ def main():
                             callback=lambda d, *_: state["rec"] and state["frames"].append(d.copy()))
     stream.start()
 
+    def run(audio, lang):
+        segs, info = model.transcribe(audio, language=lang, initial_prompt=prompt, beam_size=5,
+                                      vad_filter=True, condition_on_previous_text=False)
+        return " ".join(s.text.strip() for s in segs).strip(), info.language
+
+    run(np.zeros(RATE, np.float32), "ar")  # warm-up so the first real clip is fast
+
     def transcribe(audio):
-        segs, _ = model.transcribe(audio, language=LANG, initial_prompt=prompt, beam_size=5,
-                                   vad_filter=True, condition_on_previous_text=False)
-        text = " ".join(s.text.strip() for s in segs).strip()
+        text, lang = run(audio, LANG)
+        if lang not in ("ar", "en"):  # auto-detect misfired, force Arabic
+            text, _ = run(audio, "ar")
         if not text:
             return
         if state["tashkeel"]:
