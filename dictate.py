@@ -12,7 +12,7 @@ TASHKEEL_KEY = "<ctrl>+<alt>+d"                       # toggle diacritics on/off
 LANG = os.environ.get("DICTATE_LANG") or None         # None = auto (Arabic or English); "ar" to force Arabic
 RATE = 16000
 
-logging.basicConfig(filename=HERE / "dictate.log", level=logging.INFO, format="%(asctime)s %(message)s")
+logging.basicConfig(filename=HERE / "dictate.log", level=logging.INFO, encoding="utf-8", format="%(asctime)s %(message)s")
 log = logging.info
 
 # CUDA DLLs that pip installed (nvidia-cublas / nvidia-cudnn) must be on PATH before ctranslate2 loads
@@ -40,12 +40,10 @@ def load_model():
         return WhisperModel(MODEL, device="cpu", compute_type="int8"), "CPU"
 
 
-_tashkeel = None
+# loaded up front on the main thread: importing mishkal from a worker thread while Tk runs crashed the app
+import mishkal.tashkeel
+_tashkeel = mishkal.tashkeel.TashkeelClass()
 def diacritize(text):
-    global _tashkeel
-    if _tashkeel is None:
-        import mishkal.tashkeel
-        _tashkeel = mishkal.tashkeel.TashkeelClass()
     return _tashkeel.tashkeel(text)
 
 
@@ -137,6 +135,18 @@ class App:
     def ui(self, fn, *args):
         self.q.put((fn, args))
 
+    def on_main(self, fn, *args):  # run on the Tk thread and wait for the result
+        box, done = [], threading.Event()
+        def call():
+            try: box.append(fn(*args))
+            except Exception as e: box.append(e)
+            done.set()
+        self.ui(call)
+        done.wait()
+        if isinstance(box[0], Exception):
+            raise box[0]
+        return box[0]
+
     # ---- worker side ----
     def boot(self):
         try:
@@ -195,7 +205,7 @@ class App:
                 self.ui(self.set_status, "Didn't catch that, try again", "ready")
                 return
             if self.tashkeel.get():
-                text = diacritize(text)
+                text = self.on_main(diacritize, text)  # mishkal's sqlite only works on the thread that made it
             log(f"> {text}")
             paste(text + " ")
             self.ui(self.show, text)
