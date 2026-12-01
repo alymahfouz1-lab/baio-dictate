@@ -1,6 +1,6 @@
 faster-whisper
 sounddevice
-keyboard
+pynput
 pyperclip
 mishkal
 nvidia-cublas-cu12
