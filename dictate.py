@@ -27,18 +27,30 @@ from faster_whisper import WhisperModel
 
 
 def load_prompt():
-    words = [w.strip() for w in (HERE / "vocab.txt").read_text(encoding="utf-8").splitlines()
+    # vocab.local.txt (optional, not in git) holds your own private names on top of vocab.txt
+    files = [f for f in (HERE / "vocab.txt", HERE / "vocab.local.txt") if f.exists()]
+    words = [w.strip() for f in files for w in f.read_text(encoding="utf-8").splitlines()
              if w.strip() and not w.startswith("#")]
     # an example sentence in the target style (Egyptian + English kept in Latin letters) + the names
     return "إحنا شغالين في BaioByte على الـ app بتاعة Claude، وبنعمل deploy النهارده. " + "، ".join(words) + "."
 
 
+def has_gpu():
+    import ctranslate2
+    return ctranslate2.get_cuda_device_count() > 0
+
+
+def cpu_model():  # large-v3 is too slow on a CPU; turbo is the best Arabic that still answers in seconds
+    return os.environ.get("DICTATE_MODEL", "large-v3-turbo")
+
+
 def load_model():
-    try:
-        return WhisperModel(MODEL, device="cuda", compute_type="float16"), "GPU"
-    except Exception as e:
-        log(f"GPU failed: {e}")
-        return WhisperModel(MODEL, device="cpu", compute_type="int8"), "CPU"
+    if has_gpu():
+        try:
+            return WhisperModel(MODEL, device="cuda", compute_type="float16"), "GPU"
+        except Exception as e:
+            log(f"GPU failed: {e}")
+    return WhisperModel(cpu_model(), device="cpu", compute_type="int8"), "CPU"
 
 
 # loaded up front on the main thread: importing mishkal from a worker thread while Tk runs crashed the app
@@ -85,7 +97,7 @@ class App:
         self.dot = tk.Canvas(top, width=14, height=14, bg=BG, highlightthickness=0)
         self.dot_id = self.dot.create_oval(2, 2, 12, 12, fill=COLORS["loading"], outline="")
         self.dot.pack(side="left")
-        self.status = tk.Label(top, text=f"Loading {MODEL} ...", bg=BG, fg=FG, font=("Segoe UI", 11, "bold"))
+        self.status = tk.Label(top, text="Loading speech model ...", bg=BG, fg=FG, font=("Segoe UI", 11, "bold"))
         self.status.pack(side="left", padx=8)
 
         self.meter = tk.Canvas(r, height=6, bg="#262a31", highlightthickness=0)
@@ -227,7 +239,9 @@ class App:
 
 def main():
     if "--download" in sys.argv:  # installer pre-fetches the model
-        WhisperModel(MODEL, device="cpu", compute_type="int8")
+        name = MODEL if has_gpu() else cpu_model()
+        print(f"Downloading {name} ({'NVIDIA GPU found' if has_gpu() else 'no NVIDIA GPU, CPU mode'}) ...")
+        WhisperModel(name, device="cpu", compute_type="int8")
         print("Model ready.")
         return
     lock = socket.socket()

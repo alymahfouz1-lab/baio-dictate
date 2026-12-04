@@ -1,13 +1,8 @@
-# Names/terms you want spelled right. One per line. Edit freely, then restart.
+# Names and words you want spelled right. One per line. Edit freely, then restart the app.
+# اكتب هنا الأسماء والكلمات اللي عايزها تتكتب صح، كلمة في كل سطر.
 BaioByte
 Claude
-LENIA
-رد (Radd)
-Landdial
-StormSync
-Harty
-MAVE
-Nedialo
-El Alamein
+ChatGPT
 VS Code
 WhatsApp
+Instagram
